@@ -14,6 +14,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: CardboardXR.Demos::CardboardXR.Demos.DemoCatalog
   m_LobbyScenePath: Assets/_Project/Demos/Lobby/Lobby.unity
   m_Demos:
+  - Id: desktop
+    Title: Spaces
+    Description: Open YouTube and web pages as windows around you. Drag a window by its bar, resize it with two hands, and make a video fill a cinema screen.
+    Tagline: YouTube and the web in floating windows
+    Icon: dashboard
+    Tint: {r: 0.1, g: 0.42, b: 0.78, a: 1}
+    ScenePath: Assets/_Project/Demos/Desktop/Desktop.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: sandbox
     Title: Cube Sandbox
     Description: Your own room, through the camera. Look at a table or the floor and tap or pinch to put a cube there, then pick cubes up with your hand and move them.
