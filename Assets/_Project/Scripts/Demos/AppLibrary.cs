@@ -37,7 +37,7 @@ namespace CardboardXR.Demos
         // Rows a page: two keep the library short enough to sit at eye level with the settings panel
         // close below it. A third row would push the panel 5 degrees further down, and each row after
         // that 5 more.
-        public const int k_Rows = 2;
+        public const int k_Rows = 3;
         // When there's more than a page: an arrow either side of the grid, and a row of page dots
         // between the grid and the tagline.
         const float k_ArrowSize = M3Theme.k_Target;

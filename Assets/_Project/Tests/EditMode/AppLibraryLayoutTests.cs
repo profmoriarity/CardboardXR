@@ -10,7 +10,7 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void SixAppsFitOnOnePageAsBefore()
         {
-            Assert.AreEqual(1, AppLibrary.Pages(6));
+            Assert.AreEqual(1, AppLibrary.Pages(6, rows: 2));
             // The lobby and five demos: 3 by 2, with no arrows or dots.
             Assert.AreEqual(new Vector2(432f, 324f), AppLibrary.Size(6));
             Assert.AreEqual(AppLibrary.Size(4).y, AppLibrary.Size(6).y);
@@ -20,9 +20,9 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void MoreAppsTurnPagesInsteadOfGrowing()
         {
-            Assert.AreEqual(2, AppLibrary.Pages(7));
-            Assert.AreEqual(2, AppLibrary.Pages(12));
-            Assert.AreEqual(3, AppLibrary.Pages(13));
+            Assert.AreEqual(2, AppLibrary.Pages(7, rows: 2));
+            Assert.AreEqual(2, AppLibrary.Pages(12, rows: 2));
+            Assert.AreEqual(3, AppLibrary.Pages(13, rows: 2));
             Assert.AreEqual(AppLibrary.Size(7), AppLibrary.Size(30));
             // Only the page dots' row taller, and the arrows' width wider.
             Assert.AreEqual(14f, AppLibrary.Size(7).y - AppLibrary.Size(6).y, 1e-4f);

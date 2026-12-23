@@ -96,8 +96,6 @@ namespace CardboardXR.Hands
         // What two hands are resizing now, or null: for feedback (GestureHud).
         public static PinchZoomTarget Active { get; private set; }
 
-        void OnDisable() => End();
-
         PinchZoomTarget FindTarget()
         {
             var held = m_Rig.Held;

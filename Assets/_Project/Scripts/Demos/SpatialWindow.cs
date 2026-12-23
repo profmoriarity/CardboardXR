@@ -7,28 +7,30 @@ using UnityEngine.UI;
 namespace CardboardXR.Demos
 {
     // A window floating in the room, in the manner of visionOS: a glass panel to fill with anything,
-    // and under it a grab bar and a round close button. Look at the bar, pinch and hold, and the
-    // window follows the head, staying where it was in view, until the fingers open; in 6DoF, moving
-    // the pinching hand toward or away from the face pulls the window nearer or pushes it away. It
-    // always turns to face the user. Two hands resize it (PinchZoomTarget, which WorldUi.Panel adds).
+    // and under it a grab bar and a round close button. Look at the bar, pinch and hold, and move the
+    // hand: the window goes where the hand goes, further than the hand does, and nearer or away as
+    // the hand comes in or reaches out, until the fingers open. It stays where it's put: nothing
+    // moves it but a drag. It always turns to face the user. Two hands resize it (PinchZoomTarget, which WorldUi.Panel adds).
     // Make one with Create and fill Content; Closed fires when its close button is pressed.
     public class SpatialWindow : MonoBehaviour
     {
         // The bar's target, and the pill drawn in it, in dp.
-        const float k_BarWidth = 220f;
-        const float k_BarHeight = 44f;
-        const float k_PillWidth = 110f;
-        const float k_PillHeight = 10f;
+        const float k_BarWidth = 320f;
+        const float k_BarHeight = 60f;
+        const float k_PillWidth = 170f;
+        const float k_PillHeight = 14f;
         const float k_CloseSize = 40f;
         // How far under the window the bar's middle is, in dp.
-        const float k_BarOffset = 34f;
+        const float k_BarOffset = 40f;
         // Most of the way to where it's dragged in this long, in seconds: the head is never quite still.
-        const float k_FollowSeconds = 0.08f;
+        const float k_FollowSeconds = 0.12f;
         // How near and far a window can be brought, in meters.
         public const float k_MinDistance = 0.45f;
         public const float k_MaxDistance = 4f;
         // The hand's reach is short, so its movement toward or away counts for more than itself.
         const float k_ReachPower = 1.6f;
+        // How much further around the head the window swings than the hand does.
+        const float k_Swing = 1.5f;
 
         RectTransform m_Content;
         Transform m_Head;
@@ -36,7 +38,10 @@ namespace CardboardXR.Demos
         bool m_Dragging;
         PinchSource m_Source;
         Vector3 m_LocalPosition;
-        float m_StartHandDistance;
+        bool m_ByHand;
+        Vector3 m_StartOffset;
+        Vector3 m_StartHand;
+        Vector3 m_LastHand;
         bool m_Closing;
         Image m_Pill;
 
@@ -96,7 +101,8 @@ namespace CardboardXR.Demos
             return away.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(away, Vector3.up) : transform.rotation;
         }
 
-        // The grab bar was pinched: the window keeps its place in the head's view from here.
+        // The grab bar was pinched. With the hand tracked, the window goes where the hand goes from
+        // here; without (a pinch seen by the plain camera in 3DoF), it keeps its place in the head's view.
         public bool BeginDrag(PinchSource source)
         {
             if (m_Closing || m_Head == null)
@@ -110,8 +116,14 @@ namespace CardboardXR.Demos
                 m_Pill.rectTransform.sizeDelta = new Vector2(k_PillWidth * 1.35f, k_PillHeight * 1.4f);
             }
             m_Source = source;
+            m_ByHand = source == PinchSource.Hand && m_Hand != null && m_Hand.IsTracking;
             m_LocalPosition = m_Head.InverseTransformPoint(transform.position);
-            m_StartHandDistance = source == PinchSource.Hand && m_Hand != null && m_Hand.IsTracking ? m_Hand.HandDistance : 0f;
+            m_StartOffset = transform.position - m_Head.position;
+            if (m_ByHand)
+            {
+                m_StartHand = m_Hand.PinchPoint - m_Head.position;
+                m_LastHand = m_StartHand;
+            }
             return true;
         }
 
@@ -133,23 +145,39 @@ namespace CardboardXR.Demos
                 EndDrag();
         }
 
-        // Where a window dragged from local (in the head's space) goes when the hand that was
-        // startHand meters from the face is now hand meters from it. Pure, for testing.
-        public static Vector3 Dragged(Vector3 local, float startHand, float hand)
+        // Where a window that was at offset from the head goes when the pinching hand, which was at
+        // startHand from the head, is now at hand: it swings around the head as the hand does, a
+        // little further (k_Swing) so a short reach covers the room, and comes nearer or goes away
+        // as the hand does, by more than the hand moves (k_ReachPower). All in the room's directions,
+        // so turning the head alone moves nothing. Pure, for testing.
+        public static Vector3 Dragged(Vector3 offset, Vector3 startHand, Vector3 hand)
         {
-            var distance = local.magnitude;
-            if (distance < 1e-4f)
-                return local;
-            var reach = startHand > 0.05f && hand > 0.05f ? Mathf.Pow(hand / startHand, k_ReachPower) : 1f;
-            return local / distance * Mathf.Clamp(distance * reach, k_MinDistance, k_MaxDistance);
+            var distance = offset.magnitude;
+            var startReach = startHand.magnitude;
+            var reach = hand.magnitude;
+            if (distance < 1e-4f || startReach < 0.05f || reach < 0.05f)
+                return offset;
+            var swing = Quaternion.SlerpUnclamped(Quaternion.identity, Quaternion.FromToRotation(startHand, hand), k_Swing);
+            var scaled = Mathf.Clamp(distance * Mathf.Pow(reach / startReach, k_ReachPower), k_MinDistance, k_MaxDistance);
+            return swing * (offset / distance) * scaled;
         }
 
         void LateUpdate()
         {
             if (!m_Dragging || m_Head == null)
                 return;
-            var hand = m_Source == PinchSource.Hand && m_Hand != null && m_Hand.IsTracking ? m_Hand.HandDistance : 0f;
-            var wanted = m_Head.TransformPoint(Dragged(m_LocalPosition, m_StartHandDistance, hand));
+            Vector3 wanted;
+            if (m_ByHand)
+            {
+                // A hand out of sight for a moment leaves the window where it was.
+                if (m_Hand != null && m_Hand.IsTracking)
+                    m_LastHand = m_Hand.PinchPoint - m_Head.position;
+                wanted = m_Head.position + Dragged(m_StartOffset, m_StartHand, m_LastHand);
+            }
+            else
+            {
+                wanted = m_Head.TransformPoint(m_LocalPosition);
+            }
             var position = Vector3.Lerp(transform.position, wanted, 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FollowSeconds));
             transform.SetPositionAndRotation(position, Facing(position));
         }

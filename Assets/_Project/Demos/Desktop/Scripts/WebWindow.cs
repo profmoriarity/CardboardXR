@@ -122,7 +122,7 @@ namespace CardboardXR.Demos.Desktop
             m_Title.textWrappingMode = TextWrappingModes.NoWrap;
 
             // Under the window's grab bar.
-            m_Keyboard = WebKeyboard.Create(content, new Vector2(0f, -k_Size.y / 2f - 68f - WebKeyboard.k_Height / 2f));
+            m_Keyboard = WebKeyboard.Create(content, new Vector2(0f, -k_Size.y / 2f - 86f - WebKeyboard.k_Height / 2f));
             m_Keyboard.Typed += OnTyped;
             m_Keyboard.Backspace += OnBackspace;
             m_Keyboard.Enter += OnEnter;
