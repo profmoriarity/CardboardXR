@@ -36,7 +36,8 @@ if xcodebuild -version >/dev/null 2>&1; then
     echo "== Fetching the Xcode project"
     rsync -az --delete -e "ssh -i $KEY" $HOST:/root/CardboardXR/Builds/iOS/ $W/Builds/iOS/ || exit 1
     echo "== Xcode build here"
-    cd $W && rm -rf build Payload
+    # build/dd, Xcode's intermediate files (about 6 GB), stays between builds: with it, only what changed is compiled.
+    cd $W && rm -rf build/CardboardXR.xcarchive Payload
     xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos \
         -archivePath build/CardboardXR.xcarchive -derivedDataPath build/dd \
         CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive > xcodebuild.log 2>&1 ||
@@ -56,8 +57,7 @@ if xcodebuild -version >/dev/null 2>&1; then
     codesign --force --sign - --timestamp=none $APP 2>/dev/null
     codesign --verify --deep --strict $APP || { echo "The app's signature doesn't verify"; exit 1; }
     rm -f $OUT/CardboardXR-$TAG.ipa && zip -qry $OUT/CardboardXR-$TAG.ipa Payload
-    # The intermediate files are several GB.
-    rm -rf build Payload
+    rm -rf build/CardboardXR.xcarchive Payload
     echo "Done: $OUT/CardboardXR-$TAG.ipa"
     exit 0
 fi
