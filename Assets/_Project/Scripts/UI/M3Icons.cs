@@ -54,6 +54,19 @@ namespace CardboardXR.UI
             ["apps"] = 0xe5c3,
             ["bolt"] = 0xea0b,
             ["gavel"] = 0xe90e,
+            ["dashboard"] = 0xe871,
+            ["arrow_back"] = 0xe5c4,
+            ["arrow_forward"] = 0xe5c8,
+            ["expand_less"] = 0xe5ce,
+            ["expand_more"] = 0xe5cf,
+            ["keyboard"] = 0xe312,
+            ["backspace"] = 0xe14a,
+            ["search"] = 0xe8b6,
+            ["smart_display"] = 0xf06a,
+            ["public"] = 0xe80b,
+            ["space_bar"] = 0xe256,
+            ["theaters"] = 0xe8da,
+            ["add"] = 0xe145,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.
