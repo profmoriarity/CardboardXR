@@ -49,24 +49,41 @@ namespace CardboardXR.Hands
 
         // The highest-scoring palm, if its score reaches minScore. boxes holds AnchorCount *
         // ValuesPerAnchor values and scores AnchorCount logits.
-        public static bool TryDecodeBest(float[] boxes, float[] scores, Vector2[] anchors, float minScore, out Palm palm)
+        public static bool TryDecodeBest(float[] boxes, float[] scores, Vector2[] anchors, float minScore, out Palm palm) =>
+            TryDecodeBest(boxes, scores, anchors, minScore, Vector2.zero, 0f, out palm);
+
+        // The same, leaving out palms whose middle is within excludeRadius of excludeCenter, both in the
+        // input's normalized coordinates: the hand another tracker already follows, so two trackers
+        // take one hand each. A radius of 0 leaves nothing out.
+        public static bool TryDecodeBest(float[] boxes, float[] scores, Vector2[] anchors, float minScore, Vector2 excludeCenter,
+            float excludeRadius, out Palm palm)
         {
             palm = default;
-            var best = 0;
-            for (var i = 1; i < AnchorCount; i++)
+            // The logit a score of minScore has, so most anchors are passed over with one comparison.
+            var clamped = Mathf.Clamp(minScore, 1e-4f, 1f - 1e-4f);
+            var minLogit = Mathf.Log(clamped / (1f - clamped));
+            var best = -1;
+            var radiusSquared = excludeRadius * excludeRadius;
+            for (var i = 0; i < AnchorCount; i++)
             {
-                if (scores[i] > scores[best])
-                    best = i;
+                if (scores[i] < minLogit || best >= 0 && scores[i] <= scores[best])
+                    continue;
+                if (excludeRadius > 0f)
+                {
+                    var center = anchors[i] + new Vector2(boxes[i * ValuesPerAnchor], boxes[i * ValuesPerAnchor + 1]) / InputSize;
+                    if ((center - excludeCenter).sqrMagnitude < radiusSquared)
+                        continue;
+                }
+                best = i;
             }
-            var score = Sigmoid(scores[best]);
-            if (score < minScore)
+            if (best < 0)
                 return false;
 
             var anchor = anchors[best];
             var o = best * ValuesPerAnchor;
             palm = new Palm
             {
-                score = score,
+                score = Sigmoid(scores[best]),
                 center = anchor + new Vector2(boxes[o], boxes[o + 1]) / InputSize,
                 size = new Vector2(boxes[o + 2], boxes[o + 3]) / InputSize,
                 wrist = anchor + new Vector2(boxes[o + k_WristOffset], boxes[o + k_WristOffset + 1]) / InputSize,

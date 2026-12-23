@@ -61,6 +61,18 @@ namespace CardboardXR.Hands
         // Whether the hand is being tracked well enough to reach anything.
         public bool IsActive => m_Interactor != null && m_Interactor.gameObject.activeSelf;
 
+        // What the hand is holding, or null.
+        public Transform Held
+        {
+            get
+            {
+                if (!IsActive || !m_Grabbing)
+                    return null;
+                var selected = m_Interactor.interactablesSelected;
+                return selected.Count > 0 ? selected[0].transform : null;
+            }
+        }
+
         // Whether the interactor is on something that can be picked up, near or along the ray.
         public bool HasGrabTarget => FindGrabbable() != null;
 

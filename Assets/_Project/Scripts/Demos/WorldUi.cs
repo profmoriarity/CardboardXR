@@ -16,6 +16,8 @@ namespace CardboardXR.Demos
         {
             var panel = M3.Canvas(name, parent, sizeDp, distance, color ?? M3Theme.SurfaceContainer, radius);
             panel.gameObject.AddComponent<GazeCanvas>();
+            // Two hands resize it (TwoHandZoom).
+            panel.gameObject.AddComponent<PinchZoomTarget>();
             return panel;
         }
 

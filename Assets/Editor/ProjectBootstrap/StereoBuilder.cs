@@ -496,6 +496,8 @@ namespace ProjectBootstrap
             cube.AddComponent<RotateWithHand>();
             // Turns it cyan while the hand could take it, since passthrough can't show how near it is.
             cube.AddComponent<GrabCue>();
+            // Held in one hand, the other hand's pinch resizes it (TwoHandZoom).
+            cube.AddComponent<PinchZoomTarget>();
             var prefabPath = $"{GeneratedFolder}/Placed Cube.prefab";
             AssetDatabase.DeleteAsset(prefabPath);
             var prefab = PrefabUtility.SaveAsPrefabAsset(cube, prefabPath);
@@ -533,6 +535,27 @@ namespace ProjectBootstrap
             serializedTracker.FindProperty("m_Landmarker").objectReferenceValue = landmarker;
             serializedTracker.ApplyModifiedPropertiesWithoutUndo();
 
+            // A second tracker for the other hand, for two-handed gestures (TwoHandZoom). On a child, so
+            // the origin still has one HandTracker, the one everything else uses; the first turns it on
+            // and off with itself.
+            var secondObject = new GameObject("Second Hand");
+            secondObject.transform.SetParent(origin.transform, false);
+            var second = secondObject.AddComponent<HandTracker>();
+            var serializedSecond = new SerializedObject(second);
+            serializedSecond.FindProperty("m_Fusion").objectReferenceValue = fusion;
+            serializedSecond.FindProperty("m_PoseSource").objectReferenceValue = poseSource;
+            serializedSecond.FindProperty("m_CameraManager").objectReferenceValue = arCamera.GetComponent<ARCameraManager>();
+            serializedSecond.FindProperty("m_Occlusion").objectReferenceValue = arCamera.GetComponent<AROcclusionManager>();
+            serializedSecond.FindProperty("m_Room").objectReferenceValue = origin.GetComponent<RoomBoundary>();
+            serializedSecond.FindProperty("m_Detector").objectReferenceValue = detector;
+            serializedSecond.FindProperty("m_Landmarker").objectReferenceValue = landmarker;
+            serializedSecond.FindProperty("m_Other").objectReferenceValue = tracker;
+            serializedSecond.FindProperty("m_Secondary").boolValue = true;
+            serializedSecond.ApplyModifiedPropertiesWithoutUndo();
+            second.enabled = false;
+            serializedTracker.FindProperty("m_Other").objectReferenceValue = second;
+            serializedTracker.ApplyModifiedPropertiesWithoutUndo();
+
             // The tracked hand as an XR Hands hand, with its pinch and pointing ray.
             var gaze = Object.FindAnyObjectByType<GazePointer>();
             var trackingSpace = origin.GetComponent<XROrigin>().CameraFloorOffsetObject.transform;
@@ -567,8 +590,25 @@ namespace ProjectBootstrap
             serializedView.FindProperty("m_Tracker").objectReferenceValue = tracker;
             serializedView.FindProperty("m_Feed").objectReferenceValue = feed;
             serializedView.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
-            serializedView.FindProperty("m_Material").objectReferenceValue = CreateMaterial("Hand Joint", unlit, Color.white, null);
+            var jointMaterial = CreateMaterial("Hand Joint", unlit, Color.white, null);
+            serializedView.FindProperty("m_Material").objectReferenceValue = jointMaterial;
             serializedView.ApplyModifiedPropertiesWithoutUndo();
+
+            var secondView = new GameObject("Second Hand Joints").AddComponent<HandJointsView>();
+            var serializedSecondView = new SerializedObject(secondView);
+            serializedSecondView.FindProperty("m_Tracker").objectReferenceValue = second;
+            serializedSecondView.FindProperty("m_Passthrough").objectReferenceValue = passthrough;
+            serializedSecondView.FindProperty("m_Material").objectReferenceValue = jointMaterial;
+            serializedSecondView.ApplyModifiedPropertiesWithoutUndo();
+
+            // Both hands pinching resize what's held or looked at.
+            var zoom = origin.AddComponent<TwoHandZoom>();
+            var serializedZoom = new SerializedObject(zoom);
+            serializedZoom.FindProperty("m_First").objectReferenceValue = tracker;
+            serializedZoom.FindProperty("m_Second").objectReferenceValue = second;
+            serializedZoom.FindProperty("m_Rig").objectReferenceValue = rig;
+            serializedZoom.FindProperty("m_Gaze").objectReferenceValue = gaze;
+            serializedZoom.ApplyModifiedPropertiesWithoutUndo();
 
             // Pinch-to-click in 3DoF from a plain camera feed, which PinchInput runs whenever in 3DoF.
             var pinchSensor = origin.AddComponent<PinchSensor>();
@@ -848,6 +888,7 @@ namespace ProjectBootstrap
             var panel = M3.Canvas("Gaze Panel", null, new Vector2(600f, k_ToolbarHeight), M3Theme.k_OverlayDistance,
                 M3Theme.SurfaceContainerHigh, M3Theme.k_ShapeFull);
             panel.gameObject.AddComponent<GazeCanvas>();
+            panel.gameObject.AddComponent<PinchZoomTarget>().SetRange(0.7f, 2f);
             // In front of the origin, where the head starts, tilted to face it.
             var direction = Quaternion.Euler(-pitch, 0f, 0f) * Vector3.forward;
             panel.SetPositionAndRotation(direction * M3Theme.k_OverlayDistance, Quaternion.LookRotation(direction, Vector3.up));

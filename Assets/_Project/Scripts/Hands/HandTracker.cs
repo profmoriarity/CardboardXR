@@ -97,6 +97,13 @@ namespace CardboardXR.Hands
         const double k_MaxSpeedGapSeconds = 0.2;
         // How much of each new speed goes into the smoothed one.
         const float k_SpeedBlend = 0.5f;
+        // Two trackers take one hand each. A palm whose middle is within this share of the other
+        // tracker's hand region of that region's middle is its hand, and isn't taken as a new one. The
+        // region is about 2.6 palms across, so this is about a palm's width.
+        const float k_TakenShare = 0.4f;
+        // And a second hand whose region has drifted to within this share of the first's is following
+        // the same hand, and lets go.
+        const float k_SameHandShare = 0.35f;
 
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ArPoseSource m_PoseSource;
@@ -116,6 +123,14 @@ namespace CardboardXR.Hands
         [SerializeField] float m_TrackInterval;
         [SerializeField, Range(0f, 1f)] float m_MinPalmScore = 0.5f;
         [SerializeField, Range(0f, 1f)] float m_MinHandPresence = 0.5f;
+        [Tooltip("The other hand's tracker, if there are two: each leaves the other's hand alone.")]
+        [SerializeField] HandTracker m_Other;
+        [Tooltip("The second hand's tracker. It only looks for a hand while the first has one, turns on and " +
+                 "off with the first, and takes its palm size from it. Everything that clicks, grabs or " +
+                 "draws uses the first; the second is for two-handed gestures.")]
+        [SerializeField] bool m_Secondary;
+
+        public bool IsSecondary => m_Secondary;
 
         public bool IsTracking { get; private set; }
 
@@ -311,22 +326,26 @@ namespace CardboardXR.Hands
             // offers it through the same API, but a Pixel 9 Pro has no depth sensor, so its depth is
             // inferred from motion, which assumes a still scene and can't follow a moving hand, and
             // costs heat the hand models already strain.
-            m_UseDepth = m_Occlusion != null && Application.platform == RuntimePlatform.IPhonePlayer;
+            m_UseDepth = !m_Secondary && m_Occlusion != null && Application.platform == RuntimePlatform.IPhonePlayer;
             if (m_UseDepth)
                 m_Occlusion.enabled = true;
             m_StatusStart = Time.unscaledTime;
             m_Running = true;
             if (!m_LoopActive)
                 RunLoop();
+            if (!m_Secondary && m_Other != null)
+                m_Other.enabled = true;
         }
 
         void OnDisable()
         {
             m_Running = false;
             m_CameraManager.frameReceived -= OnCameraFrame;
-            if (m_Occlusion != null)
+            if (!m_Secondary && m_Occlusion != null)
                 m_Occlusion.enabled = false;
             Lose();
+            if (!m_Secondary && m_Other != null)
+                m_Other.enabled = false;
         }
 
         void OnCameraFrame(ARCameraFrameEventArgs args)
@@ -617,6 +636,13 @@ namespace CardboardXR.Hands
                 Lose();
                 return false;
             }
+            // The second hand is only looked for while the first is tracked, and only kept while the
+            // first still has its hand: alone, it would hold the one hand everything else needs.
+            if (m_Secondary && m_Other != null && (m_Region == null ? !m_Other.IsTracking : m_Other.m_Region == null))
+            {
+                Lose();
+                return false;
+            }
             if (Time.unscaledTime < (m_Region == null ? m_NextSearch : m_NextTrack))
                 return false;
             if (!TryTakeImage(out var imageNs))
@@ -641,7 +667,16 @@ namespace CardboardXR.Hands
                 m_Detections++;
                 if (!m_Running)
                     return true;
-                if (!PalmDecoder.TryDecodeBest(m_Boxes, m_Scores, m_Anchors, m_MinPalmScore, out var palm))
+                // The other tracker's hand isn't a new one. Both scale the camera image alike, so its
+                // region is in this image's pixels too.
+                var takenCenter = Vector2.zero;
+                var takenRadius = 0f;
+                if (m_Other != null && m_Other.m_Region is { } taken)
+                {
+                    takenCenter = (taken.center * letterbox.scale + letterbox.offset) / letterbox.inputSize;
+                    takenRadius = taken.size * k_TakenShare * letterbox.scale / letterbox.inputSize;
+                }
+                if (!PalmDecoder.TryDecodeBest(m_Boxes, m_Scores, m_Anchors, m_MinPalmScore, takenCenter, takenRadius, out var palm))
                 {
                     m_NextSearch = Time.unscaledTime + m_SearchInterval;
                     Lose();
@@ -688,7 +723,16 @@ namespace CardboardXR.Hands
                 var crop = new Vector2(m_LandmarkValues[i * 3], m_LandmarkValues[i * 3 + 1]) / k_LandmarkerSize;
                 m_ImageLandmarks[i] = region.CropToImage(crop);
             }
-            m_Region = HandRegion.FromLandmarks(m_ImageLandmarks);
+            var next = HandRegion.FromLandmarks(m_ImageLandmarks);
+            m_Region = next;
+            if (m_Secondary && m_Other != null && m_Other.m_Region is { } first &&
+                Vector2.Distance(first.center, next.center) < k_SameHandShare * Mathf.Min(first.size, next.size))
+            {
+                // It has slid onto the first tracker's hand, as hands that cross do.
+                m_NextSearch = Time.unscaledTime + m_SearchInterval;
+                Lose();
+                return true;
+            }
             PinchRatio = Vector2.Distance(m_ImageLandmarks[HandGeometry.ThumbTip], m_ImageLandmarks[HandGeometry.IndexTip]) /
                          Mathf.Max(1f, HandGeometry.PalmSpan(m_ImageLandmarks));
             Presence = presence;
@@ -704,6 +748,9 @@ namespace CardboardXR.Hands
                 IsTracking = false;
                 return true;
             }
+            // Both hands are one person's: the second takes the size the first has learned.
+            if (m_Secondary && m_Other != null)
+                m_PalmSize = m_Other.m_PalmSize;
             var scale = m_PalmSize / palmSize;
             for (var i = 0; i < HandGeometry.JointCount; i++)
                 m_MetricLandmarks[i] *= scale;
@@ -719,7 +766,7 @@ namespace CardboardXR.Hands
                 // learned from the model's own estimates wandered 10% in 20 s, and left depth 8% short
                 // at 30 cm against a ruler. Until then this still runs, since a hand kept too close
                 // to be measured would otherwise be stuck at the typical size.
-                if (fitError < k_GoodFitError && !m_PalmFromDepth)
+                if (fitError < k_GoodFitError && !m_PalmFromDepth && !m_Secondary)
                 {
                     var learned = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_PalmSize), Mathf.Log(palmSize), k_PalmSizeRate));
                     m_PalmSize = Mathf.Clamp(learned, k_MinPalmSize, k_MaxPalmSize);
@@ -991,7 +1038,13 @@ namespace CardboardXR.Hands
             var seconds = Time.unscaledTime - m_StatusStart;
             if (seconds < k_StatusSeconds)
                 return;
-            if (m_Images > 0)
+            if (m_Images > 0 && m_Secondary)
+            {
+                Debug.Log($"[Hands] Second hand: {m_Images / seconds:F1} images/s, placed {m_Results}, {m_Detections} detector runs, " +
+                          $"{m_Losses} lost; detector {m_DetectMs / Mathf.Max(1, m_Detections):F0} ms and landmarker " +
+                          $"{m_LandmarkMs / Mathf.Max(1, m_Images):F0} ms including waits");
+            }
+            else if (m_Images > 0)
             {
                 var landmarkerRuns = Mathf.Max(1, m_Images - (m_Detections - (m_Images - m_Results - m_WithoutPose)));
                 var distance = float.IsPositiveInfinity(m_NearestHand) ? "no hand" : $"hand {m_NearestHand:F2}-{m_FarthestHand:F2} m away";

@@ -102,7 +102,14 @@ namespace CardboardXR.Hands
         {
             hand = Quaternion.identity;
             if (s_Tracker == null)
-                s_Tracker = FindAnyObjectByType<HandTracker>();
+            {
+                // The first hand's tracker, not the second's.
+                foreach (var tracker in FindObjectsByType<HandTracker>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (!tracker.IsSecondary)
+                        s_Tracker = tracker;
+                }
+            }
             if (s_Tracker == null || !s_Tracker.IsTracking || !s_Tracker.ShapeFits)
                 return false;
             var joints = s_Tracker.Joints;

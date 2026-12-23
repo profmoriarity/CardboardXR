@@ -56,6 +56,56 @@ namespace CardboardXR.UI
             return sprite;
         }
 
+        // The same circle as a thin outline, for a glass panel's bright edge (M3Glass). Made at
+        // runtime only: nothing saved in a scene uses it.
+        const float k_RingPixels = 2.5f;
+        static Sprite s_Ring;
+
+        public static Sprite Ring
+        {
+            get
+            {
+                if (s_Ring != null)
+                    return s_Ring;
+                var texture = new Texture2D(k_Size, k_Size, TextureFormat.RGBA32, true)
+                {
+                    name = "M3 Ring",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Trilinear,
+                };
+                var pixels = new Color32[k_Size * k_Size];
+                for (var y = 0; y < k_Size; y++)
+                {
+                    for (var x = 0; x < k_Size; x++)
+                    {
+                        var dx = x + 0.5f - k_Radius;
+                        var dy = y + 0.5f - k_Radius;
+                        var distance = Mathf.Sqrt(dx * dx + dy * dy);
+                        var coverage = Mathf.Clamp01(k_Radius - distance + 0.5f) * Mathf.Clamp01(distance - (k_Radius - k_RingPixels) + 0.5f);
+                        pixels[y * k_Size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(coverage * 255f));
+                    }
+                }
+                texture.SetPixels32(pixels);
+                texture.Apply(true);
+                s_Ring = Sprite.Create(texture, new Rect(0, 0, k_Size, k_Size), new Vector2(0.5f, 0.5f), 100f, 0,
+                    SpriteMeshType.FullRect, new Vector4(k_Radius, k_Radius, k_Radius, k_Radius));
+                s_Ring.name = "M3 Ring";
+                s_Ring.hideFlags = texture.hideFlags = HideFlags.DontSave;
+                return s_Ring;
+            }
+        }
+
+        // Makes the image the outline of a rounded rectangle of this size and corner radius, in canvas
+        // units. The size is given, since an image stretched to its parent may not know its own yet.
+        public static void ApplyRing(Image image, float radius, Vector2 size)
+        {
+            var clamped = Mathf.Max(0.01f, Mathf.Min(radius, Mathf.Min(size.x, size.y) / 2f));
+            image.sprite = Ring;
+            image.type = Image.Type.Sliced;
+            image.fillCenter = true;
+            image.pixelsPerUnitMultiplier = PixelsPerUnitMultiplier(clamped);
+        }
+
         // Gives the image rounded corners of this radius in canvas units (dp), never more than half its
         // shorter side, so M3Theme.k_ShapeFull makes a pill or a circle.
         public static void Apply(Image image, float radius)

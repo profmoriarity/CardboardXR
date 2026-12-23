@@ -29,11 +29,18 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void TextColorsAreLegibleOnTheirSurfaces()
         {
-            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnSurface, M3Theme.SurfaceContainerHigh), 4.5f);
-            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnSurfaceVariant, M3Theme.SurfaceContainerHigh), 4.5f);
+            // Glass takes its color from what's behind it, so each pair is checked as the eye gets it:
+            // main text over a white room, the worst case, and the rest over a mid-gray one.
+            var gray = new Color(0.5f, 0.5f, 0.5f, 1f);
+            var bright = M3Theme.Over(M3Theme.SurfaceContainerHigh, Color.white);
+            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.Over(M3Theme.OnSurface, bright), bright), 4.5f);
+            var card = M3Theme.Over(M3Theme.SurfaceContainerHigh, gray);
+            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.Over(M3Theme.OnSurfaceVariant, card), card), 4.5f);
             Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnPrimary, M3Theme.Primary), 4.5f);
-            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnSecondaryContainer, M3Theme.SecondaryContainer), 4.5f);
-            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.InverseOnSurface, M3Theme.InverseSurface), 4.5f);
+            var platter = M3Theme.Over(M3Theme.SecondaryContainer, M3Theme.Over(M3Theme.SurfaceContainer, gray));
+            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.OnSecondaryContainer, platter), 4.5f);
+            var inverse = M3Theme.Over(M3Theme.InverseSurface, gray);
+            Assert.GreaterOrEqual(M3Theme.Contrast(M3Theme.InverseOnSurface, inverse), 4.5f);
         }
 
         [Test]

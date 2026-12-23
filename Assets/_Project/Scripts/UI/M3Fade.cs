@@ -25,6 +25,20 @@ namespace CardboardXR.UI
         float m_Value;
         bool m_Hiding;
         float m_ShownAt;
+        float m_Zoom = 1f;
+
+        // How much bigger than its own size the panel is drawn (PinchZoomTarget). Kept here because
+        // this owns the panel's scale while it fades.
+        public float Zoom
+        {
+            get => m_Zoom;
+            set
+            {
+                m_Zoom = value;
+                if (isActiveAndEnabled && m_Group != null)
+                    Apply();
+            }
+        }
 
         void Awake()
         {
@@ -79,7 +93,7 @@ namespace CardboardXR.UI
             var eased = 1f - (1f - m_Value) * (1f - m_Value);
             m_Group.alpha = eased;
             m_Group.blocksRaycasts = !m_Hiding;
-            transform.localScale = m_BaseScale * Mathf.Lerp(k_StartScale, 1f, eased);
+            transform.localScale = m_BaseScale * (m_Zoom * Mathf.Lerp(k_StartScale, 1f, eased));
         }
 
         // Shows an object, fading it in if it can; cancels a fade out.

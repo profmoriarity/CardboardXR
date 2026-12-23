@@ -2,9 +2,9 @@ using UnityEngine;
 
 namespace CardboardXR.UI
 {
-    // Material 3's design tokens as the app uses them, following Material Design for XR
-    // (developer.android.com/design/ui/xr): the baseline dark color scheme, the type scale, shapes,
-    // and how big a dp is in the world.
+    // The UI's design tokens: Material Design for XR's sizes, type scale and roles
+    // (developer.android.com/design/ui/xr), with a glass color scheme and rounder shapes in the manner
+    // of visionOS, and how big a dp is in the world.
     //   Android XR sizes UI in dp, at 0.868 dmm each; a dmm is a millimeter seen from a meter away, so
     //   1 dp at distance d is 0.868 d mm. A phone in a Cardboard viewer has about half a headset's
     //   pixels per degree, so everything is CardboardScale times bigger than that: 14 dp text, XR's
@@ -27,24 +27,31 @@ namespace CardboardXR.UI
 
         public static float DpToMeters(float dp, float distance) => dp * k_DpToDmm * 1e-3f * distance * CardboardScale;
 
-        // Baseline dark scheme.
-        public static readonly Color Primary = Hex(0xD0BCFF);
-        public static readonly Color OnPrimary = Hex(0x381E72);
-        public static readonly Color PrimaryContainer = Hex(0x4F378B);
-        public static readonly Color OnPrimaryContainer = Hex(0xEADDFF);
-        public static readonly Color SecondaryContainer = Hex(0x4A4458);
-        public static readonly Color OnSecondaryContainer = Hex(0xE8DEF8);
-        public static readonly Color Surface = Hex(0x141218);
-        public static readonly Color SurfaceContainer = Hex(0x211F26);
-        public static readonly Color SurfaceContainerHigh = Hex(0x2B2930);
-        public static readonly Color SurfaceContainerHighest = Hex(0x36343B);
-        public static readonly Color OnSurface = Hex(0xE6E0E9);
-        public static readonly Color OnSurfaceVariant = Hex(0xCAC4D0);
-        public static readonly Color Outline = Hex(0x938F99);
-        public static readonly Color OutlineVariant = Hex(0x49454F);
-        public static readonly Color Error = Hex(0xF2B8B5);
-        public static readonly Color InverseSurface = Hex(0xE6E0E9);
-        public static readonly Color InverseOnSurface = Hex(0x322F35);
+        // A glass scheme in the manner of visionOS, under Material's role names so the components keep
+        // theirs: panels are dark translucent glass that the room (or the scene) shows through, controls
+        // sit on them as lighter translucent platters, and what's chosen or prominent turns white with
+        // dark content. There's no blur behind the glass, which a phone can't spare the frames for, so
+        // the panels are darker and less clear than real frosted glass to keep text readable over a
+        // bright room. Colors with alpha are meant to be drawn over a panel; Over composites them.
+        public static readonly Color Primary = Hex(0xF5F5F7);
+        public static readonly Color OnPrimary = Hex(0x1D1D1F);
+        public static readonly Color PrimaryContainer = Hex(0x0A84FF);
+        public static readonly Color OnPrimaryContainer = Hex(0xFFFFFF);
+        public static readonly Color SecondaryContainer = new(1f, 1f, 1f, 0.14f);
+        public static readonly Color OnSecondaryContainer = Hex(0xFFFFFF);
+        public static readonly Color Surface = new(0.09f, 0.09f, 0.10f, 0.84f);
+        public static readonly Color SurfaceContainer = new(0.16f, 0.16f, 0.18f, 0.76f);
+        public static readonly Color SurfaceContainerHigh = new(0.23f, 0.23f, 0.26f, 0.84f);
+        public static readonly Color SurfaceContainerHighest = new(1f, 1f, 1f, 0.10f);
+        public static readonly Color OnSurface = Hex(0xFFFFFF);
+        public static readonly Color OnSurfaceVariant = new(0.92f, 0.92f, 0.96f, 0.74f);
+        public static readonly Color Outline = new(1f, 1f, 1f, 0.38f);
+        public static readonly Color OutlineVariant = new(1f, 1f, 1f, 0.16f);
+        public static readonly Color Error = Hex(0xFF6961);
+        public static readonly Color InverseSurface = new(0.96f, 0.96f, 0.97f, 0.94f);
+        public static readonly Color InverseOnSurface = Hex(0x1D1D1F);
+        // The bright line around a glass panel's edge, where real glass catches the light.
+        public static readonly Color GlassRim = new(1f, 1f, 1f, 0.30f);
 
         // State layers: the content color at these opacities over the container. Twice Material's 8% and
         // 10%: through a phone in a viewer, at about half a headset's pixels per degree, those were
@@ -57,11 +64,11 @@ namespace CardboardXR.UI
 
         // Corner radii, in dp. Full rounds a shape's shorter side.
         public const float k_ShapeFull = 1000f;
-        public const float k_ShapePanel = 32f;
-        public const float k_ShapeDialog = 28f;
-        public const float k_ShapeLarge = 16f;
-        public const float k_ShapeCard = 12f;
-        public const float k_ShapeSmall = 8f;
+        public const float k_ShapePanel = 46f;
+        public const float k_ShapeDialog = 36f;
+        public const float k_ShapeLarge = 22f;
+        public const float k_ShapeCard = 18f;
+        public const float k_ShapeSmall = 12f;
 
         // Spatial elevation, in dp toward the viewer.
         public const float k_ElevationOrbiter = 16f;
@@ -105,6 +112,14 @@ namespace CardboardXR.UI
         {
             static float Channel(float v) => v <= 0.03928f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
             return 0.2126f * Channel(c.r) + 0.7152f * Channel(c.g) + 0.0722f * Channel(c.b);
+        }
+
+        // A translucent color drawn over an opaque one, as the eye gets it: for checking the contrast of
+        // content on glass, whose own color depends on what's behind it.
+        public static Color Over(Color top, Color under)
+        {
+            var a = Mathf.Clamp01(top.a);
+            return new Color(Mathf.Lerp(under.r, top.r, a), Mathf.Lerp(under.g, top.g, a), Mathf.Lerp(under.b, top.b, a), 1f);
         }
 
         public static Color WithAlpha(Color color, float alpha) => new(color.r, color.g, color.b, alpha);
