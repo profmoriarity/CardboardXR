@@ -35,6 +35,13 @@ namespace CardboardXR.Hands
         void EndPinch();
     }
 
+    // Something a pinch takes hold of and moves while it lasts, such as a window's grab bar: put one on
+    // the object the gaze lands on, or a parent of it. It comes before buttons and the scene's demo,
+    // in every scene; only the palm's settings gear comes first.
+    public interface IPinchDrag : IPinchHandler
+    {
+    }
+
     // Every pinch in every scene, from either source, goes through here in one order:
     //   1. the palm's settings gear, while it shows, opens the settings panel;
     //   2. a button under the gaze is clicked, so panels work in every demo whatever it does with
@@ -86,7 +93,18 @@ namespace CardboardXR.Hands
             var handler = Handler;
             var now = Time.unscaledTime;
             var lockedOut = now - s_LastClick < k_ClickLockoutSeconds;
-            var route = Order(!lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
+            var settings = !lockedOut && SettingsSummoner.TryConsumePinch();
+            if (!settings && target != null)
+            {
+                var drag = target.GetComponentInParent<IPinchDrag>();
+                if (drag != null && drag.TryBeginPinch(target, source))
+                {
+                    Debug.Log($"[Pinch] {source} pinch: holding {target.name}");
+                    s_Claimed = drag;
+                    return PinchRoute.Demo;
+                }
+            }
+            var route = Order(settings, SettingsSummoner.IsPanelOpen, IsButton(target),
                 handler != null ? () => handler.TryBeginPinch(target, source) : null,
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
             if (route is PinchRoute.Settings or PinchRoute.Button or PinchRoute.Click)
