@@ -1,0 +1,59 @@
+# Builds an unsigned iOS .ipa from an Xcode project that Unity exported on another machine. The export
+# is a tarball (xcode-project.tar.gz, holding Builds/iOS) attached to a release of this repository;
+# give its tag. The .ipa is uploaded as a workflow artifact and attached to the same release.
+# Unsigned: re-sign it with your own Apple ID to install (AltStore, Sideloadly, ...).
+name: iOS IPA from export
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that holds xcode-project.tar.gz
+        required: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    permissions:
+      contents: write  # to read the export from the release and add the .ipa to it
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download the Xcode project
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'xcode-project.tar.gz'
+          tar -xzf xcode-project.tar.gz
+          rm xcode-project.tar.gz
+          test -d Builds/iOS/Unity-iPhone.xcodeproj
+
+      - name: Check ARKit is in the Xcode project
+        run: |
+          count=$(grep -c libUnityARKit Builds/iOS/Unity-iPhone.xcodeproj/project.pbxproj || true)
+          echo "libUnityARKit references: $count"
+          test "$count" -gt 0 || { echo "::error::ARKit missing from the Xcode project"; exit 1; }
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone \
+            -configuration Release -sdk iphoneos -archivePath build/CardboardXR.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive > xcodebuild.log 2>&1 || { grep -E "error:|Error" xcodebuild.log | head -60; tail -40 xcodebuild.log; exit 1; }
+          tail -5 xcodebuild.log
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+          zip -qry "CardboardXR-$TAG.ipa" Payload
+          ls -la *.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CardboardXR-ipa
+          path: '*.ipa'
+          if-no-files-found: error
+
+      - name: Attach to the release
+        run: gh release upload "$TAG" -R "$GITHUB_REPOSITORY" *.ipa --clobber
