@@ -53,6 +53,29 @@ static NSString* const kCXRVideoScript =
      "window.__cxrScan();setInterval(window.__cxrScan,500);"
      "})();";
 
+// On an iPhone a video plays in the system's full-screen player, over everything, unless its element
+// says playsinline, which desktop pages such as YouTube's don't. This runs before the page's own
+// scripts: it marks every video inline, before it can play, and makes the ways into full screen do
+// nothing.
+static NSString* const kCXRInlineScript =
+    @"(function(){"
+     "if(window.__cxrInline)return;window.__cxrInline=1;"
+     "function mark(v){try{v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');v.playsInline=true;}catch(e){}}"
+     "var M=HTMLMediaElement.prototype,play=M.play;"
+     "M.play=function(){mark(this);return play.apply(this,arguments);};"
+     "var V=HTMLVideoElement.prototype;"
+     "V.webkitEnterFullscreen=function(){};V.webkitEnterFullScreen=function(){};"
+     "try{Object.defineProperty(V,'webkitSupportsFullscreen',{get:function(){return false;}});}catch(e){}"
+     "var E=Element.prototype,none=function(){return Promise.resolve();};"
+     "E.requestFullscreen=none;E.webkitRequestFullscreen=none;E.webkitRequestFullScreen=none;"
+     "var make=document.createElement;"
+     "document.createElement=function(n){var e=make.apply(document,arguments);"
+     "if(typeof n==='string'&&n.toLowerCase()==='video')mark(e);return e;};"
+     "function all(){var l=document.getElementsByTagName('video');for(var i=0;i<l.length;i++)mark(l[i]);}"
+     "try{new MutationObserver(all).observe(document.documentElement||document,{childList:true,subtree:true});}catch(e){}"
+     "all();"
+     "})();";
+
 @interface CXRWebWindow : NSObject <WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic, strong) WKWebView* webView;
 @property (nonatomic, assign) int width;
@@ -176,6 +199,9 @@ extern "C" int CXRWeb_Create(int width, int height, int pageWidth, int pageHeigh
     WKUserScript* script = [[WKUserScript alloc] initWithSource:kCXRVideoScript
         injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO];
     [configuration.userContentController addUserScript:script];
+    WKUserScript* inlineScript = [[WKUserScript alloc] initWithSource:kCXRInlineScript
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO];
+    [configuration.userContentController addUserScript:inlineScript];
 
     CXRWebWindow* window = [[CXRWebWindow alloc] init];
     window.width = width;
