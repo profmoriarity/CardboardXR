@@ -20,12 +20,17 @@ namespace CardboardXR.Stereo
         };
         public static int ScreenMaximumFramesPerSecond => CardboardXR_ScreenMaximumFramesPerSecond();
 
+        // A tap from the haptic engine: 0 light, 1 medium, 2 heavy.
+        public static void Haptic(int style) => CardboardXR_Haptic(style);
+
+        [DllImport("__Internal")] static extern void CardboardXR_Haptic(int style);
         [DllImport("__Internal")] static extern int CardboardXR_ThermalState();
         [DllImport("__Internal")] static extern int CardboardXR_ScreenMaximumFramesPerSecond();
 #else
         public static bool Supported => false;
         public static string ThermalState => "";
         public static int ScreenMaximumFramesPerSecond => 0;
+        public static void Haptic(int style) { }
 #endif
     }
 }

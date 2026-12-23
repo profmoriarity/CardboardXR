@@ -38,6 +38,10 @@ namespace CardboardXR.Demos
         Vector3 m_LocalPosition;
         float m_StartHandDistance;
         bool m_Closing;
+        Image m_Pill;
+
+        // The window being moved now, or null: for feedback (GestureHud).
+        public static SpatialWindow Dragging { get; private set; }
 
         public event Action Closed;
 
@@ -61,7 +65,8 @@ namespace CardboardXR.Demos
             var barY = -(sizeDp.y / 2f + k_BarOffset);
             var bar = M3.Surface("Grab Bar", window.m_Content, new Vector2(0f, barY), new Vector2(k_BarWidth, k_BarHeight), Color.clear,
                 M3Theme.k_ShapeFull, raycastTarget: true);
-            M3.Surface("Pill", bar.rectTransform, Vector2.zero, new Vector2(k_PillWidth, k_PillHeight), M3Theme.Outline, M3Theme.k_ShapeFull);
+            window.m_Pill = M3.Surface("Pill", bar.rectTransform, Vector2.zero, new Vector2(k_PillWidth, k_PillHeight), M3Theme.Outline,
+                M3Theme.k_ShapeFull);
             // Brightens under the gaze, so it's clear the bar can be taken.
             var glow = M3.Surface("Glow", bar.rectTransform, Vector2.zero, new Vector2(k_PillWidth, k_PillHeight), Color.clear,
                 M3Theme.k_ShapeFull);
@@ -97,13 +102,36 @@ namespace CardboardXR.Demos
             if (m_Closing || m_Head == null)
                 return false;
             m_Dragging = true;
+            Dragging = this;
+            // The bar turns solid white and widens while the window is held.
+            if (m_Pill != null)
+            {
+                m_Pill.color = Color.white;
+                m_Pill.rectTransform.sizeDelta = new Vector2(k_PillWidth * 1.35f, k_PillHeight * 1.4f);
+            }
             m_Source = source;
             m_LocalPosition = m_Head.InverseTransformPoint(transform.position);
             m_StartHandDistance = source == PinchSource.Hand && m_Hand != null && m_Hand.IsTracking ? m_Hand.HandDistance : 0f;
             return true;
         }
 
-        public void EndDrag() => m_Dragging = false;
+        public void EndDrag()
+        {
+            m_Dragging = false;
+            if (Dragging == this)
+                Dragging = null;
+            if (m_Pill != null)
+            {
+                m_Pill.color = M3Theme.Outline;
+                m_Pill.rectTransform.sizeDelta = new Vector2(k_PillWidth, k_PillHeight);
+            }
+        }
+
+        void OnDisable()
+        {
+            if (m_Dragging)
+                EndDrag();
+        }
 
         // Where a window dragged from local (in the head's space) goes when the hand that was
         // startHand meters from the face is now hand meters from it. Pure, for testing.
@@ -132,7 +160,7 @@ namespace CardboardXR.Demos
             if (m_Closing)
                 return;
             m_Closing = true;
-            m_Dragging = false;
+            EndDrag();
             Closed?.Invoke();
             if (m_Content != null)
                 M3Fade.Hide(m_Content.gameObject);

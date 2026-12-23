@@ -84,6 +84,7 @@ namespace CardboardXR.Hands
                     return;
                 m_StartSpan = span;
                 m_StartZoom = m_Target.Zoom;
+                Active = m_Target;
                 Debug.Log($"[Hands] Two-hand zoom on {m_Target.name}, hands {span * 100f:F0} cm apart, from {m_StartZoom:F2}x");
                 return;
             }
@@ -91,6 +92,11 @@ namespace CardboardXR.Hands
             var wanted = ZoomFor(m_StartZoom, m_StartSpan, span);
             m_Target.Zoom = Mathf.Lerp(m_Target.Zoom, wanted, 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_EaseSeconds));
         }
+
+        // What two hands are resizing now, or null: for feedback (GestureHud).
+        public static PinchZoomTarget Active { get; private set; }
+
+        void OnDisable() => End();
 
         PinchZoomTarget FindTarget()
         {
@@ -112,6 +118,7 @@ namespace CardboardXR.Hands
                 return;
             Debug.Log($"[Hands] Two-hand zoom ended at {m_Target.Zoom:F2}x");
             m_Target = null;
+            Active = null;
         }
     }
 }

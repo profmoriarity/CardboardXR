@@ -60,6 +60,19 @@ namespace CardboardXR.Hands
         public const float k_ClickLockoutSeconds = 0.35f;
 
         static IPinchHandler s_Claimed;
+        static bool s_Open;
+
+        // A pinch closed and this is what it did, with what the gaze was on; and it ended. For
+        // feedback (GestureHud). Ended only follows a pinch that End was called for, which clicks
+        // aren't always.
+        public static event System.Action<PinchSource, PinchRoute, GameObject> Began;
+        public static event System.Action Ended;
+
+        static void Opened(PinchSource source, PinchRoute route, GameObject target)
+        {
+            s_Open = true;
+            Began?.Invoke(source, route, target);
+        }
         static float s_LastClick = float.NegativeInfinity;
 
         // The current scene's taker of pinches, or null. Demos set it on entering and DemoManager
@@ -101,6 +114,7 @@ namespace CardboardXR.Hands
                 {
                     Debug.Log($"[Pinch] {source} pinch: holding {target.name}");
                     s_Claimed = drag;
+                    Opened(source, PinchRoute.Demo, target);
                     return PinchRoute.Demo;
                 }
             }
@@ -129,6 +143,7 @@ namespace CardboardXR.Hands
                               "placed objects are taken by hand, so this did nothing");
                     break;
             }
+            Opened(source, route, target);
             return route;
         }
 
@@ -138,6 +153,11 @@ namespace CardboardXR.Hands
             var claimed = s_Claimed;
             s_Claimed = null;
             claimed?.EndPinch();
+            if (s_Open)
+            {
+                s_Open = false;
+                Ended?.Invoke();
+            }
         }
 
         // Clears the scene's handler, ending any pinch it holds: on leaving a scene.
