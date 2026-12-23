@@ -12,7 +12,8 @@ P=${0:A:h:h}
 TAG=${1:?"a release tag, such as build-2"}
 HOST=${BUILD_HOST:?"BUILD_HOST, such as root@1.2.3.4"}
 KEY=${BUILD_KEY:?"BUILD_KEY, the ssh key's path"}
-REPO=${CARDBOARDXR_REPO:-$(cd $P && gh repo view --json nameWithOwner --jq .nameWithOwner)}
+# The origin remote's repository, not what gh takes a fork to mean (its parent).
+REPO=${CARDBOARDXR_REPO:-$(cd $P && git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')}
 BRANCH=$(cd $P && git rev-parse --abbrev-ref HEAD)
 S=(ssh -i $KEY $HOST)
 
