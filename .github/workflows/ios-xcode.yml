@@ -49,6 +49,21 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+          # Unity's prebuilt UnityRuntime.framework arrives with the leftovers of a signature that
+          # isn't valid, which re-signing tools trip over: the phone then refuses the install with
+          # 0xe8008001 (ApplicationVerificationFailed). Clear it and sign everything ad hoc, so the
+          # app is well-formed for whatever signs it next.
+          APP=$(ls -d Payload/*.app)
+          for framework in "$APP"/Frameworks/*.framework; do
+            binary="$framework/$(basename "$framework" .framework)"
+            rm -rf "$framework/_CodeSignature"
+            if lipo -info "$binary" | grep -q "^Architectures in the fat file"; then
+              lipo "$binary" -thin arm64 -output "$binary.thin" && mv "$binary.thin" "$binary" && chmod 755 "$binary"
+            fi
+            codesign --force --sign - --timestamp=none "$framework"
+          done
+          codesign --force --sign - --timestamp=none "$APP"
+          codesign --verify --deep --strict "$APP"
           zip -qry "CardboardXR-$TAG.ipa" Payload
           ls -la *.ipa
 
