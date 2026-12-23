@@ -42,10 +42,22 @@ namespace CardboardXR.Demos.Desktop
         bool m_WasPassthrough;
         float m_NextPoll;
         float m_NextLog;
+        M3Button m_VoiceButton;
+        bool m_Listening;
+        string m_Heard = "";
+        float m_HeardAt;
+        float m_VoiceStart;
+        float m_PickUntil;
+
+        // Stops listening this long after the last word, or this long after starting.
+        const float k_VoiceQuiet = 1.6f;
+        const float k_VoiceLongest = 12f;
 
         public SpatialWindow Window => m_Window;
 
-        public static WebWindow Open(string name, string url, Transform parent, CoreServices core, float distance, float yawDegrees)
+        // pickPlaylist: url is a YouTube search, and the window goes on to one of the playlists it lists.
+        public static WebWindow Open(string name, string url, Transform parent, CoreServices core, float distance, float yawDegrees,
+            bool pickPlaylist = false)
         {
             var window = SpatialWindow.Create(name, parent, k_Size, core, distance, yawDegrees, 2f);
             var web = window.gameObject.AddComponent<WebWindow>();
@@ -55,6 +67,8 @@ namespace CardboardXR.Demos.Desktop
             web.m_Distance = distance;
             web.Build();
             web.m_View.Load(url);
+            if (pickPlaylist)
+                web.m_PickUntil = Time.unscaledTime + 25f;
             window.Closed += web.Shut;
             Debug.Log($"[Desktop] Opened {name}: {url}");
             return web;
@@ -95,9 +109,10 @@ namespace CardboardXR.Demos.Desktop
             Tool(content, "search", right - k_ButtonPitch * 3f, barY, () => ToggleKeys(Keys.Address));
             Tool(content, "expand_more", right - k_ButtonPitch * 4f, barY, () => m_View.Run(WebActions.Scroll(k_ScrollPixels)));
             Tool(content, "expand_less", right - k_ButtonPitch * 5f, barY, () => m_View.Run(WebActions.Scroll(-k_ScrollPixels)));
+            m_VoiceButton = Tool(content, "mic", right - k_ButtonPitch * 6f, barY, ToggleVoice);
 
             var titleLeft = left + k_ButtonPitch * 2f + k_Button / 2f + 12f;
-            var titleRight = right - k_ButtonPitch * 5f - k_Button / 2f - 12f;
+            var titleRight = right - k_ButtonPitch * 6f - k_Button / 2f - 12f;
             // The title is a second handle: pinch and hold it to move the window, as with the bar below.
             var strip = M3.Surface("Title Bar", content, new Vector2((titleLeft + titleRight) / 2f, barY),
                 new Vector2(titleRight - titleLeft, k_Button), Color.clear, 0f, raycastTarget: true);
@@ -126,9 +141,22 @@ namespace CardboardXR.Demos.Desktop
             if (m_View == null)
                 return;
             m_View.Update();
+            if (m_Listening)
+                UpdateVoice();
             if (Time.unscaledTime < m_NextPoll)
                 return;
             m_NextPoll = Time.unscaledTime + 0.5f;
+            if (m_PickUntil > 0f)
+            {
+                // The search page fills in after it loads, so this asks until a playlist is there.
+                var at = m_View.Url;
+                if (Time.unscaledTime > m_PickUntil || (at.Length > 0 && !at.Contains("/results")))
+                    m_PickUntil = 0f;
+                else
+                    m_View.Run(WebActions.PickPlaylist);
+            }
+            if (m_Listening)
+                return;
             var title = m_View.Title;
             m_Title.text = string.IsNullOrEmpty(title) ? m_Name : title;
             if (Time.unscaledTime >= m_NextLog)
@@ -246,6 +274,69 @@ namespace CardboardXR.Demos.Desktop
             }
         }
 
+        // The microphone button: say a search or an address, or, with the page keyboard open, words to
+        // type into the page. It stops by itself after a pause.
+        void ToggleVoice()
+        {
+            if (m_Listening)
+            {
+                EndVoice(true);
+                return;
+            }
+            if (!Voice.Supported)
+                return;
+            m_Listening = true;
+            m_VoiceButton.Selected = true;
+            m_Heard = "";
+            m_VoiceStart = m_HeardAt = Time.unscaledTime;
+            m_Title.text = "Listening...";
+            Voice.Start();
+            Debug.Log($"[Desktop] {m_Name}: listening");
+        }
+
+        void UpdateVoice()
+        {
+            var now = Time.unscaledTime;
+            var state = Voice.State;
+            if (state == Voice.Status.NotAllowed)
+            {
+                Debug.Log($"[Desktop] {m_Name}: voice isn't allowed or isn't available");
+                EndVoice(false);
+                m_Title.text = "Allow the microphone and speech on the phone";
+                m_NextPoll = now + 4f;
+                return;
+            }
+            var heard = Voice.Text;
+            if (heard != m_Heard)
+            {
+                m_Heard = heard;
+                m_HeardAt = now;
+                m_Title.text = heard;
+            }
+            var quiet = m_Heard.Length > 0 && now - m_HeardAt > k_VoiceQuiet;
+            if (state == Voice.Status.Idle || quiet || now - m_VoiceStart > k_VoiceLongest)
+                EndVoice(true);
+        }
+
+        void EndVoice(bool use)
+        {
+            if (!m_Listening)
+                return;
+            m_Listening = false;
+            m_VoiceButton.Selected = false;
+            Voice.Stop();
+            var heard = Voice.Text.Trim();
+            if (heard.Length > 0)
+                m_Heard = heard;
+            if (!use || m_Heard.Length == 0 || m_View == null)
+                return;
+            Debug.Log($"[Desktop] {m_Name}: heard \"{m_Heard}\"");
+            if (m_Keys == Keys.Page)
+                m_View.Run(WebActions.Type(m_Heard));
+            else
+                Navigate(WebActions.Address(m_Heard, m_View.Url));
+        }
+
         void ToggleCinema()
         {
             m_Cinema = !m_Cinema;
@@ -283,6 +374,7 @@ namespace CardboardXR.Demos.Desktop
                 m_Core.Passthrough.Choose(true);
             m_Cinema = false;
             m_WasPassthrough = false;
+            EndVoice(false);
             m_View?.Dispose();
             m_View = null;
         }

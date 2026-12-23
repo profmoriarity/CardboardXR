@@ -86,6 +86,13 @@ namespace CardboardXR.Demos.Desktop
         public static string TogglePlay =>
             "(function(){" + k_FindMain + "if(!m)return;if(m.paused)m.play();else m.pause();})();";
 
+        // On a YouTube results page, opens one of the first playlists listed, at random, once.
+        public static string PickPlaylist =>
+            "(function(){if(window.__cxrPicked)return;" +
+            "var l=[].slice.call(document.querySelectorAll('a[href*=\"/watch\"][href*=\"list=\"]'));" +
+            "if(!l.length)return;window.__cxrPicked=1;" +
+            "location.href=l[Math.floor(Math.random()*Math.min(l.length,8))].href;})();";
+
         // Where typed text leads: an address as it is, or a search, on YouTube when that's the site
         // the window is on.
         public static string Address(string typed, string currentUrl)

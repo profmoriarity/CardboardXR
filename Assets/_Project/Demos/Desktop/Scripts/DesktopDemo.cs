@@ -17,6 +17,13 @@ namespace CardboardXR.Demos.Desktop
         // Where the first, second and third windows open, in degrees from straight ahead.
         static readonly float[] k_Yaws = { 0f, -52f, 52f };
 
+        // What the opening window searches YouTube for, and the search filter that lists only playlists.
+        static readonly string[] k_VrSearches =
+        {
+            "VR 360 video 4K", "VR180 3D video", "360 VR travel", "VR roller coaster 360", "360 VR nature relaxing", "VR space 360",
+        };
+        const string k_PlaylistsOnly = "&sp=EgIQAw%3D%3D";
+
         CoreServices m_Core;
         RectTransform m_Dock;
         readonly List<WebWindow> m_Windows = new();
@@ -26,7 +33,11 @@ namespace CardboardXR.Demos.Desktop
         {
             m_Core = core;
             BuildDock();
-            Debug.Log("[Desktop] Ready: pinch an app in the dock to open a window");
+            // Something to watch straight away: a playlist of VR videos, a different one each time.
+            var search = k_VrSearches[Random.Range(0, k_VrSearches.Length)];
+            Open("YouTube", "https://www.youtube.com/results?search_query=" + System.Uri.EscapeDataString(search) + k_PlaylistsOnly,
+                pickPlaylist: true);
+            Debug.Log($"[Desktop] Ready, opening a playlist for \"{search}\"");
         }
 
         public override void OnDemoExit(CoreServices core)
@@ -70,7 +81,7 @@ namespace CardboardXR.Demos.Desktop
             Open("Link", url);
         }
 
-        void Open(string name, string url)
+        void Open(string name, string url, bool pickPlaylist = false)
         {
             m_Windows.RemoveAll(window => window == null);
             while (m_Windows.Count >= k_MaxWindows)
@@ -81,7 +92,7 @@ namespace CardboardXR.Demos.Desktop
             }
             var yaw = k_Yaws[m_Opened % k_Yaws.Length];
             m_Opened++;
-            var opened = WebWindow.Open(name, url, transform, m_Core, k_WindowDistance, yaw);
+            var opened = WebWindow.Open(name, url, transform, m_Core, k_WindowDistance, yaw, pickPlaylist);
             m_Windows.Add(opened);
             opened.Window.Closed += () => m_Windows.Remove(opened);
         }

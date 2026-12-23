@@ -14,6 +14,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <Speech/Speech.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -92,6 +93,15 @@ static NSString* const kCXRVideoScript =
     if (navigationAction.targetFrame == nil)
         [webView loadRequest:navigationAction.request];
     return nil;
+}
+
+// A page that asks for the microphone or camera (voice search, say) gets it without a prompt inside
+// the page: iOS still asks the user once for the app as a whole.
+- (void)webView:(WKWebView*)webView requestMediaCapturePermissionForOrigin:(WKSecurityOrigin*)origin
+    initiatedByFrame:(WKFrameInfo*)frame type:(WKMediaCaptureType)type
+    decisionHandler:(void (^)(WKPermissionDecision))decisionHandler API_AVAILABLE(ios(15.0))
+{
+    decisionHandler(WKPermissionDecisionGrant);
 }
 
 // Only web addresses: a link into another app would take the user out of the headset view. The
@@ -312,4 +322,154 @@ extern "C" const char* CXRWeb_Title(int handle)
 {
     CXRWebWindow* window = CXRWindow(handle);
     return CXRCopy(window != nil ? window.webView.title : nil);
+}
+
+// ---- Dictation: speech to text with the phone's own recognizer, for typing by voice. One at a time.
+// State: 0 idle, 1 listening, 3 not allowed or failed. The text so far can be read at any time.
+
+@interface CXRVoice : NSObject
+@property (nonatomic, strong) SFSpeechRecognizer* recognizer;
+@property (nonatomic, strong) AVAudioEngine* engine;
+@property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest* request;
+@property (nonatomic, strong) SFSpeechRecognitionTask* task;
+@property (nonatomic, copy) NSString* text;
+@property (nonatomic, assign) int state;
+@property (nonatomic, assign) int session;
+@end
+
+@implementation CXRVoice
+
++ (CXRVoice*)shared
+{
+    static CXRVoice* voice = nil;
+    if (voice == nil)
+    {
+        voice = [[CXRVoice alloc] init];
+        voice.text = @"";
+    }
+    return voice;
+}
+
+- (void)start
+{
+    if (self.state == 1)
+        return;
+    self.text = @"";
+    self.state = 1;
+    self.session = self.session + 1;
+    int session = self.session;
+    CXRVoice* voice = self;
+    [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (voice.session != session || voice.state != 1)
+                return;
+            if (status != SFSpeechRecognizerAuthorizationStatusAuthorized)
+            {
+                voice.state = 3;
+                return;
+            }
+            [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (voice.session != session || voice.state != 1)
+                        return;
+                    if (!granted)
+                    {
+                        voice.state = 3;
+                        return;
+                    }
+                    [voice listen];
+                });
+            }];
+        });
+    }];
+}
+
+- (void)listen
+{
+    if (self.recognizer == nil)
+        self.recognizer = [[SFSpeechRecognizer alloc] init];
+    if (self.recognizer == nil || !self.recognizer.isAvailable)
+    {
+        self.state = 3;
+        return;
+    }
+    AVAudioSession* audio = [AVAudioSession sharedInstance];
+    [audio setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault
+        options:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetooth error:nil];
+    [audio setActive:YES error:nil];
+
+    self.engine = [[AVAudioEngine alloc] init];
+    self.request = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
+    self.request.shouldReportPartialResults = YES;
+    AVAudioInputNode* input = self.engine.inputNode;
+    AVAudioFormat* format = [input outputFormatForBus:0];
+    if (format.sampleRate <= 0 || format.channelCount == 0)
+    {
+        [self finish:3];
+        return;
+    }
+    SFSpeechAudioBufferRecognitionRequest* request = self.request;
+    [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer* buffer, AVAudioTime* when) {
+        [request appendAudioPCMBuffer:buffer];
+    }];
+    int session = self.session;
+    CXRVoice* voice = self;
+    self.task = [self.recognizer recognitionTaskWithRequest:self.request
+        resultHandler:^(SFSpeechRecognitionResult* result, NSError* error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (voice.session != session)
+                return;
+            if (result != nil)
+                voice.text = result.bestTranscription.formattedString;
+            if (voice.state == 1 && (error != nil || (result != nil && result.isFinal)))
+                [voice finish:(error != nil && voice.text.length == 0 ? 3 : 0)];
+        });
+    }];
+    [self.engine prepare];
+    NSError* error = nil;
+    if (![self.engine startAndReturnError:&error])
+        [self finish:3];
+}
+
+// Stops listening, leaving the text, and gives the sound back to playback alone.
+- (void)finish:(int)state
+{
+    self.session = self.session + 1;
+    if (self.engine != nil)
+    {
+        [self.engine.inputNode removeTapOnBus:0];
+        [self.engine stop];
+    }
+    [self.request endAudio];
+    [self.task cancel];
+    self.engine = nil;
+    self.request = nil;
+    self.task = nil;
+    self.state = state;
+    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+}
+
+@end
+
+extern "C" void CXRVoice_Start()
+{
+    [[CXRVoice shared] start];
+}
+
+extern "C" void CXRVoice_Stop()
+{
+    CXRVoice* voice = [CXRVoice shared];
+    if (voice.state == 1)
+        [voice finish:0];
+}
+
+extern "C" int CXRVoice_State()
+{
+    return [CXRVoice shared].state;
+}
+
+// The caller frees it.
+extern "C" const char* CXRVoice_Text()
+{
+    return CXRCopy([CXRVoice shared].text);
 }

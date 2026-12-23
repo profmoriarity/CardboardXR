@@ -67,6 +67,7 @@ namespace CardboardXR.UI
             ["space_bar"] = 0xe256,
             ["theaters"] = 0xe8da,
             ["add"] = 0xe145,
+            ["mic"] = 0xe029,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

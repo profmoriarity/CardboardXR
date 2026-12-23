@@ -1,8 +1,9 @@
 #!/bin/zsh
-# Builds an unsigned .ipa without Unity or Xcode on this Mac: copies the project to a Linux build
-# server, exports the Xcode project there with Unity, attaches it to a prerelease of the GitHub
-# repository, and runs the "iOS IPA from export" workflow, which compiles it on a macOS runner and
-# attaches the .ipa to the same release.
+# Builds an unsigned .ipa without Unity on this Mac: copies the project to a Linux build server and
+# exports the Xcode project there with Unity. With Xcode installed here, that project is fetched and
+# compiled here, and the .ipa goes to ~/Downloads/CardboardXR. Without it, the export is attached to
+# a prerelease of the GitHub repository and the "iOS IPA from export" workflow compiles it on a
+# macOS runner and attaches the .ipa to the same release.
 #   BUILD_HOST=root@1.2.3.4 BUILD_KEY=~/key.pem zsh Tools/remote_ipa.sh build-2
 # Needs, once, on the server: the Unity editor for this project's version with iOS support, a signed-in
 # Unity CLI with an active licence, and /root/cxr-build.sh, which runs the export and writes
@@ -26,6 +27,40 @@ $S 'rm -f /root/cxr-build.exit /root/cxr-build.log; nohup /root/cxr-build.sh > /
 while ! $S 'test -f /root/cxr-build.exit'; do sleep 15; done
 $S 'grep -E "error CS|\[Build\] (Build|Development)" /root/cxr-build.log | sort -u | head -30'
 $S 'grep -q "exit 0" /root/cxr-build.exit && grep -q "Build Succeeded" /root/cxr-build.log' || { echo "Unity export failed; see /root/cxr-build.log on the server"; exit 1; }
+
+# With Xcode on this Mac, the app is compiled here; otherwise on a GitHub macOS runner, below.
+if xcodebuild -version >/dev/null 2>&1; then
+    W=${CXR_WORK:-$HOME/cxr-build}
+    OUT=${CXR_OUT:-$HOME/Downloads/CardboardXR}
+    mkdir -p $W/Builds $OUT
+    echo "== Fetching the Xcode project"
+    rsync -az --delete -e "ssh -i $KEY" $HOST:/root/CardboardXR/Builds/iOS/ $W/Builds/iOS/ || exit 1
+    echo "== Xcode build here"
+    cd $W && rm -rf build Payload
+    xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos \
+        -archivePath build/CardboardXR.xcarchive -derivedDataPath build/dd \
+        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive > xcodebuild.log 2>&1 ||
+        { grep -E "error:" xcodebuild.log | sort -u | head -40; echo "Xcode build failed; see $W/xcodebuild.log"; exit 1; }
+    mkdir Payload && cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
+    APP=$(ls -d Payload/*.app)
+    # Unity's prebuilt framework carries the leftovers of an invalid signature, which makes the phone
+    # refuse the re-signed app (0xe8008001): clear it and sign everything ad hoc.
+    for framework in $APP/Frameworks/*.framework; do
+        binary=$framework/${${framework:t}%.framework}
+        rm -rf $framework/_CodeSignature
+        if lipo -info $binary | grep -q "^Architectures in the fat file"; then
+            lipo $binary -thin arm64 -output $binary.thin && mv $binary.thin $binary && chmod 755 $binary
+        fi
+        codesign --force --sign - --timestamp=none $framework 2>/dev/null
+    done
+    codesign --force --sign - --timestamp=none $APP 2>/dev/null
+    codesign --verify --deep --strict $APP || { echo "The app's signature doesn't verify"; exit 1; }
+    rm -f $OUT/CardboardXR-$TAG.ipa && zip -qry $OUT/CardboardXR-$TAG.ipa Payload
+    # The intermediate files are several GB.
+    rm -rf build Payload
+    echo "Done: $OUT/CardboardXR-$TAG.ipa"
+    exit 0
+fi
 
 echo "== Release $TAG on $REPO"
 gh release view $TAG -R $REPO >/dev/null 2>&1 ||

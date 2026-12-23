@@ -22,6 +22,7 @@ namespace ProjectBootstrap
             var project = new PBXProject();
             project.ReadFromFile(projectPath);
             project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), "WebKit.framework", false);
+            project.AddFrameworkToProject(project.GetUnityFrameworkTargetGuid(), "Speech.framework", false);
             project.WriteToFile(projectPath);
 
             var plistPath = Path.Combine(report.summary.outputPath, "Info.plist");
@@ -31,6 +32,9 @@ namespace ProjectBootstrap
                 plist.ReadFromFile(plistPath);
                 var transport = plist.root["NSAppTransportSecurity"] as PlistElementDict ?? plist.root.CreateDict("NSAppTransportSecurity");
                 transport.SetBoolean("NSAllowsArbitraryLoadsInWebContent", true);
+                // Typing by voice in web windows, and pages' own voice search.
+                plist.root.SetString("NSMicrophoneUsageDescription", "Hears what you say so you can search and type by voice in web windows.");
+                plist.root.SetString("NSSpeechRecognitionUsageDescription", "Turns what you say into text for searching and typing in web windows.");
                 plist.WriteToFile(plistPath);
             }
             Debug.Log("[ProjectSetup] WebKit linked for web windows.");
