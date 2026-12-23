@@ -45,12 +45,12 @@ namespace CardboardXR.Demos.Desktop
             "p('pointerup');e.dispatchEvent(new MouseEvent('mouseup',o));e.dispatchEvent(new MouseEvent('click',o));})();";
 
         // Scrolls what's in the middle of the page, or the page, by pixels (down is positive).
-        public static string Scroll(int pixels) =>
-            "(function(){var d=" + pixels.ToString(CultureInfo.InvariantCulture) + ";" +
+        public static string Scroll(int pixels, bool smooth = true) =>
+            "(function(){var d=" + pixels.ToString(CultureInfo.InvariantCulture) + ",b='" + (smooth ? "smooth" : "instant") + "';" +
             "var e=document.elementFromPoint(innerWidth/2,innerHeight/2);" +
             "while(e&&e!==document.body&&e!==document.documentElement){var s=getComputedStyle(e).overflowY;" +
-            "if((s=='auto'||s=='scroll')&&e.scrollHeight>e.clientHeight+4){e.scrollBy({top:d,behavior:'smooth'});return;}e=e.parentElement;}" +
-            "window.scrollBy({top:d,behavior:'smooth'});})();";
+            "if((s=='auto'||s=='scroll')&&e.scrollHeight>e.clientHeight+4){e.scrollBy({top:d,behavior:b});return;}e=e.parentElement;}" +
+            "window.scrollBy({top:d,behavior:b});})();";
 
         // Types text into whatever has the page's focus.
         public static string Type(string text) =>

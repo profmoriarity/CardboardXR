@@ -1,3 +1,4 @@
+using CardboardXR.Hands;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
@@ -77,7 +78,7 @@ namespace CardboardXR.Demos.Desktop
             // The plugin's picture has its top row first.
             image.uvRect = new Rect(0f, 1f, 1f, -1f);
             image.raycastTarget = true;
-            page.AddComponent<WebSurface>().Initialize(this);
+            page.AddComponent<WebSurface>().Initialize(this, m_Core);
             if (!WebView.Supported)
                 M3.Text("Unsupported", content, "Web windows work in the iPhone app.", M3Theme.Type.BodyLarge, new Vector2(0f, pageY),
                     new Vector2(k_Page.x - 64f, 48f));
@@ -97,6 +98,10 @@ namespace CardboardXR.Demos.Desktop
 
             var titleLeft = left + k_ButtonPitch * 2f + k_Button / 2f + 12f;
             var titleRight = right - k_ButtonPitch * 5f - k_Button / 2f - 12f;
+            // The title is a second handle: pinch and hold it to move the window, as with the bar below.
+            var strip = M3.Surface("Title Bar", content, new Vector2((titleLeft + titleRight) / 2f, barY),
+                new Vector2(titleRight - titleLeft, k_Button), Color.clear, 0f, raycastTarget: true);
+            strip.gameObject.AddComponent<WindowGrabBar>().Initialize(m_Window);
             m_Title = M3.Text("Title", content, m_Name, M3Theme.Type.TitleMedium, new Vector2((titleLeft + titleRight) / 2f, barY),
                 new Vector2(titleRight - titleLeft, 28f));
             m_Title.textWrappingMode = TextWrappingModes.NoWrap;
@@ -142,6 +147,37 @@ namespace CardboardXR.Demos.Desktop
             var x = Mathf.RoundToInt(unit.x * (WebView.k_PageWidth - 1));
             var y = Mathf.RoundToInt(unit.y * (WebView.k_PageHeight - 1));
             m_View.Run(WebActions.Click(x, y));
+        }
+
+        // Scrolls the page by pixels at once, for a hand dragging it.
+        public void ScrollBy(int pixels)
+        {
+            if (m_View != null)
+                m_View.Run(WebActions.Scroll(pixels, smooth: false));
+        }
+
+        void OnEnable()
+        {
+            if (HandGestures.Instance != null)
+                HandGestures.Instance.MiddlePinched += OnMiddlePinch;
+        }
+
+        void OnDisable()
+        {
+            if (HandGestures.Instance != null)
+                HandGestures.Instance.MiddlePinched -= OnMiddlePinch;
+        }
+
+        // A pinch of the thumb and middle finger while looking at this window goes back a page.
+        void OnMiddlePinch()
+        {
+            if (m_View == null || m_Core == null)
+                return;
+            var target = m_Core.Gaze.Target;
+            if (target == null || !target.transform.IsChildOf(transform))
+                return;
+            Debug.Log($"[Desktop] {m_Name}: back, on a middle pinch");
+            m_View.Back();
         }
 
         public void Navigate(string url)

@@ -610,6 +610,12 @@ namespace ProjectBootstrap
             serializedZoom.FindProperty("m_Gaze").objectReferenceValue = gaze;
             serializedZoom.ApplyModifiedPropertiesWithoutUndo();
 
+            // Hand shapes and the middle-finger pinch.
+            var gestures = origin.AddComponent<HandGestures>();
+            var serializedGestures = new SerializedObject(gestures);
+            serializedGestures.FindProperty("m_Tracker").objectReferenceValue = tracker;
+            serializedGestures.ApplyModifiedPropertiesWithoutUndo();
+
             // Pinch-to-click in 3DoF from a plain camera feed, which PinchInput runs whenever in 3DoF.
             var pinchSensor = origin.AddComponent<PinchSensor>();
             var serializedPinch = new SerializedObject(pinchSensor);
